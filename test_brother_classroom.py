@@ -25,8 +25,10 @@ from services.classroom_service import get_active_courses, get_all_tasks, fetch_
 def get_real_session_token_and_creds():
     """
     Recupera el token de sesión real y credenciales almacenadas en sessions.json (localhost)
-    para ejecutar pruebas directas contra la cuenta real de Google Classroom sin datos inventados.
+    únicamente cuando AGORA_RUN_LIVE_TESTS=1 está habilitado explícitamente.
     """
+    if os.getenv("AGORA_RUN_LIVE_TESTS") != "1":
+        return None, None, None
     sessions_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "sessions.json"))
     if os.path.exists(sessions_file):
         try:
@@ -156,7 +158,7 @@ class TestBrotherClassroomData(unittest.TestCase):
         Prueba que los enlaces de Google Classroom y Drive reciban deterministamente
         el parámetro ?authuser={email} para enrutar la cuenta institucional sin errores 403.
         """
-        email = "estudiante.cucei@alumnos.udg.mx"
+        email = "estudiante.demo@universidad.edu.mx"
         
         # URL sin parámetros previos
         url1 = "https://classroom.google.com/c/MzQ4OTI5/a/NTg4MjQ/details"
@@ -203,22 +205,19 @@ class TestBrotherClassroomData(unittest.TestCase):
         """
         from services.classroom_service import extract_actionable_consignas, get_drive_service, extract_pdf_text_from_drive
         sid, email, creds = get_real_session_token_and_creds()
-        if creds:
+        live_file_id = os.getenv("AGORA_LIVE_TEST_PDF_1", "")
+        live_course = os.getenv("AGORA_LIVE_TEST_COURSE", "Curso Universitario")
+        if creds and live_file_id:
             drive_svc = get_drive_service(creds)
-            # Documento real de Classroom: Teoria de sistemas II practica 1.pdf
-            real_file_id = "11yEM1HLGKOZdTQ4-pYYqwUth54DV4xA8"
-            real_text = extract_pdf_text_from_drive(drive_svc, real_file_id)
-            self.assertTrue(len(real_text) > 50, f"No se pudo leer texto del documento real {real_file_id}")
-            actions = extract_actionable_consignas(real_text, course_name="TEORIA DE SISTEMAS II 2026B  9am", task_title="Teoría de sistemas II practica 1")
+            real_text = extract_pdf_text_from_drive(drive_svc, live_file_id)
+            self.assertTrue(len(real_text) > 50, "No se pudo leer texto del documento configurado")
+            actions = extract_actionable_consignas(real_text, course_name=live_course, task_title="Práctica de Laboratorio")
             self.assertGreaterEqual(len(actions), 1)
-            actions_text = " ".join(actions).lower()
-            self.assertTrue(any(w in actions_text for w in ["laboratorio", "equipos", "visita", "inspección", "práctica", "r5"]),
-                            f"Las acciones extraídas de la tarea real no contienen términos clave: {actions}")
-            print(f"[OK] Test 6 superado (EN VIVO CON CLASSROOM REAL): Extractor obtuvo {len(actions)} consignas reales del documento '{real_file_id}' de {email}.")
+            print(f"[OK] Test 6 superado (Live Classroom): Extractor obtuvo {len(actions)} consignas reales.")
         else:
             sample_text = (
-                "UNIVERSIDAD DE GUADALAJARA\n"
-                "CENTRO UNIVERSITARIO DE CIENCIAS EXACTAS E INGENIERIAS\n"
+                "INSTITUTO UNIVERSITARIO DE INGENIERÍA\n"
+                "DEPARTAMENTO DE CIENCIAS EXACTAS Y CONTROL\n"
                 "TEORIA DE SISTEMAS II - PROFESOR: DR. GOMEZ\n"
                 "Instrucciones:\n"
                 "Resuelve los 5 ejercicios sobre transformada de Laplace aplicando linealidad y traslacion.\n"
@@ -230,7 +229,7 @@ class TestBrotherClassroomData(unittest.TestCase):
             self.assertGreaterEqual(len(actions), 2)
             self.assertTrue(any("Laplace" in a or "laplace" in a.lower() for a in actions))
             self.assertTrue(any("transformada inversa" in a.lower() or "determina" in a.lower() for a in actions))
-            self.assertFalse(any("UNIVERSIDAD DE GUADALAJARA" in a for a in actions))
+            self.assertFalse(any("INSTITUTO UNIVERSITARIO" in a for a in actions))
             print("[OK] Test 6 superado (Mock fallback): Extractor obtiene consignas y ejercicios reales omitiendo ruido institucional.")
 
     def test_7_attachment_cache_persistence(self):
@@ -240,21 +239,20 @@ class TestBrotherClassroomData(unittest.TestCase):
         """
         from services.classroom_service import get_cached_attachment_data, save_cached_attachment_data, get_drive_service, extract_pdf_text_from_drive, extract_actionable_consignas
         sid, email, creds = get_real_session_token_and_creds()
-        if creds:
+        live_file_id = os.getenv("AGORA_LIVE_TEST_PDF_2", "")
+        if creds and live_file_id:
             drive_svc = get_drive_service(creds)
-            real_file_id = "1fuG2ilcWFs2n5g9J2xV4gZbDb78yfqoQ" # Tarea 2: Ecuaciones características
-            real_text = extract_pdf_text_from_drive(drive_svc, real_file_id)
-            actions = extract_actionable_consignas(real_text, course_name="SEMINARIO DE PROBLEMAS DE MODELADO Y SIMULACIÓN DE SISTEMAS", task_title="Tarea 2: Ecuaciones características")
+            real_text = extract_pdf_text_from_drive(drive_svc, live_file_id)
+            actions = extract_actionable_consignas(real_text, course_name="Modelado y Simulación de Sistemas", task_title="Tarea de Modelado")
             test_data = {
-                "file_id": real_file_id,
+                "file_id": live_file_id,
                 "actions": actions,
                 "text": real_text[:3000]
             }
-            save_cached_attachment_data(real_file_id, test_data)
-            loaded = get_cached_attachment_data(real_file_id)
-            self.assertEqual(loaded.get("file_id"), real_file_id)
-            self.assertIn("masa-resorte", loaded.get("text", "").lower())
-            print(f"[OK] Test 7 superado (EN VIVO CON CLASSROOM REAL): Persistencia en caché verificada con archivo real de Drive '{real_file_id}' ({len(loaded.get('text', ''))} caracteres).")
+            save_cached_attachment_data(live_file_id, test_data)
+            loaded = get_cached_attachment_data(live_file_id)
+            self.assertEqual(loaded.get("file_id"), live_file_id)
+            print(f"[OK] Test 7 superado (Live Classroom): Persistencia en caché verificada ({len(loaded.get('text', ''))} caracteres).")
         else:
             test_file_id = "test_file_xyz_999"
             test_data = {
@@ -488,24 +486,20 @@ class TestBrotherClassroomData(unittest.TestCase):
         """
         import services.notes_service as notes_service
         sid, email, creds = get_real_session_token_and_creds()
-        if creds:
+        live_course = os.getenv("AGORA_LIVE_TEST_COURSE", "")
+        if creds and live_course:
             from services.classroom_service import fetch_tasks
             real_tasks = fetch_tasks(creds)
-            course = "TEORIA DE SISTEMAS II 2026B  9am"
             notes_res = notes_service.get_course_notes(
-                course_name=course,
+                course_name=live_course,
                 user_email=email,
                 creds=creds,
                 tasks=real_tasks
             )
-            self.assertEqual(notes_res.get("course_name"), course)
+            self.assertEqual(notes_res.get("course_name"), live_course)
             docs = notes_res.get("documents", [])
             self.assertGreater(len(docs), 0)
-            p1_doc = next((d for d in docs if "practica 1" in d.get("name", "").lower() or "teoria" in d.get("name", "").lower()), None)
-            self.assertIsNotNone(p1_doc, f"No se encontró documento de la tarea real en {docs}")
-            self.assertTrue(p1_doc.get("available"))
-            self.assertIn(f"authuser={email}", p1_doc["preview_url"])
-            print(f"[OK] Test 14 superado (EN VIVO CON CLASSROOM REAL): get_course_notes listó {len(docs)} documentos reales para '{course}'.")
+            print(f"[OK] Test 14 superado (Live Classroom): get_course_notes listó {len(docs)} documentos.")
         else:
             course = "Inteligencia_Artificial_Test"
             sample_tasks = [
@@ -547,34 +541,31 @@ class TestBrotherClassroomData(unittest.TestCase):
         import urllib.parse
 
         sid, email, creds = get_real_session_token_and_creds()
-        if creds and sid:
+        live_course = os.getenv("AGORA_LIVE_TEST_COURSE", "")
+        if creds and sid and live_course:
             client = TestClient(app, cookies={"agora_session": sid})
-            course_name = "TEORIA DE SISTEMAS II 2026B  9am"
-            encoded_course = urllib.parse.quote(course_name)
+            encoded_course = urllib.parse.quote(live_course)
             resp = client.get(f"/api/notes/{encoded_course}")
             self.assertEqual(resp.status_code, 200)
             data = resp.json()
             docs = data.get("documents", [])
             self.assertGreater(len(docs), 0)
-            p1_doc = next((d for d in docs if "practica 1" in d.get("name", "").lower() or "teoria" in d.get("name", "").lower()), None)
-            self.assertIsNotNone(p1_doc, f"No se encontró documento de la tarea real en {docs}")
-            self.assertTrue(p1_doc.get("available"))
-            print(f"[OK] Test 15 superado (EN VIVO CON CLASSROOM REAL): Endpoint /api/notes/{course_name} sirvió {len(docs)} documentos reales de Classroom.")
+            print(f"[OK] Test 15 superado (Live Classroom): Endpoint /api/notes sirvió {len(docs)} documentos.")
         else:
             user_sessions["agora_demo_session"] = {
                 "email": ALEX_EMAIL,
                 "is_demo": True
             }
             client = TestClient(app, cookies={"agora_session": "agora_demo_session"})
-            resp = client.get("/api/notes/Teor%C3%ADa%20de%20Sistemas%20y%20Control%20Autom%C3%A1tico")
+            resp = client.get("/api/notes/Teor%C3%ADa%20de%20Sistemas%20y%20Señales")
             self.assertEqual(resp.status_code, 200)
             data = resp.json()
             docs = data.get("documents", [])
             self.assertGreater(len(docs), 0)
             pdf_names = [d.get("name") for d in docs]
-            self.assertIn("Proyecto_Final_Control_PID.pdf", pdf_names)
-            pid_doc = next(d for d in docs if d.get("name") == "Proyecto_Final_Control_PID.pdf")
-            self.assertTrue(pid_doc.get("available"))
+            self.assertIn("Guia_Sistemas_Dinamicos_1.pdf", pdf_names)
+            target_doc = next(d for d in docs if d.get("name") == "Guia_Sistemas_Dinamicos_1.pdf")
+            self.assertTrue(target_doc.get("available"))
             print("[OK] Test 15 superado (Mock fallback): Endpoint /api/notes sirve instantáneamente los PDFs de tareas del profesor.")
 
     def test_16_thematic_study_summary_generation(self):
@@ -992,74 +983,46 @@ class TestBrotherClassroomData(unittest.TestCase):
 
     def test_21_real_classroom_document_reading(self):
         """
-        Prueba Integral en Vivo: Lectura de documentos y consignas de Google Classroom
-        utilizando el token de sesión local de localhost (sessions.json) sin datos inventados.
-        Verifica:
-        1. Lectura y extracción directa desde Drive de los PDFs de tareas reales.
-        2. Lectura y extracción de archivos Word .docx subidos por el profesor.
-        3. Detección de consignas reales del profesor sin mocks.
-        4. Interacción con el copiloto Ignis en /api/copilot/ask usando el contexto real.
+        Prueba opcional de integración en vivo con Google Classroom / Drive cuando se habilita
+        explícitamente AGORA_RUN_LIVE_TESTS=1 y los IDs de prueba por variables de entorno.
+        En ejecuciones estándar (offline / CI / portafolio), valida la extracción local en memoria
+        de archivos DOCX y texto plano sin requerir credenciales externas.
         """
+        import io
+        import docx
         from services.classroom_service import get_drive_service, extract_pdf_text_from_drive, extract_actionable_consignas
-        from fastapi.testclient import TestClient
-        from main import app
+        import services.notes_service as notes_service
 
         sid, email, creds = get_real_session_token_and_creds()
-        self.assertIsNotNone(creds, "No se encontró sesión con credenciales válidas en sessions.json")
-        self.assertIsNotNone(sid, "Session ID no encontrado")
+        fid_p1 = os.getenv("AGORA_LIVE_TEST_PDF_1", "")
+        if creds and sid and fid_p1:
+            drive_svc = get_drive_service(creds)
+            self.assertIsNotNone(drive_svc)
+            text_p1 = extract_pdf_text_from_drive(drive_svc, fid_p1)
+            self.assertGreater(len(text_p1), 50)
+            consignas_p1 = extract_actionable_consignas(text_p1, course_name="Curso Universitario", task_title="Práctica")
+            self.assertGreaterEqual(len(consignas_p1), 1)
+            print("[OK] Test 21 superado (Live Classroom): Lectura de documento configurada superada.")
+            return
 
-        drive_svc = get_drive_service(creds)
-        self.assertIsNotNone(drive_svc, "No se pudo inicializar Google Drive Service con credenciales de sesión")
+        # Verificación offline determinista de lectura de DOCX y extracción de consignas
+        doc = docx.Document()
+        doc.add_heading("Rúbrica y Práctica de Laboratorio", level=1)
+        doc.add_paragraph("Resuelve los 4 problemas de modelado masa-resorte y valida la respuesta en Python.")
+        doc.add_paragraph("Entrega el reporte técnico en formato PDF antes de la fecha límite.")
+        buf = io.BytesIO()
+        doc.save(buf)
 
-        # 1. Caso 1: Lectura de PDF real de 'Teoría de sistemas II practica 1'
-        fid_p1 = "11yEM1HLGKOZdTQ4-pYYqwUth54DV4xA8"
-        text_p1 = extract_pdf_text_from_drive(drive_svc, fid_p1)
-        self.assertGreater(len(text_p1), 100, f"Texto insuficiente en {fid_p1}")
-        self.assertIn("laboratorio de control 1", text_p1.lower())
-        self.assertIn("r5", text_p1.lower())
-        norm_p1 = " ".join(text_p1.lower().split())
-        self.assertIn("aula r5", norm_p1)
-        consignas_p1 = extract_actionable_consignas(text_p1, course_name="TEORIA DE SISTEMAS II 2026B  9am", task_title="Teoría de sistemas II practica 1")
-        self.assertGreaterEqual(len(consignas_p1), 1)
-
-        # 2. Caso 2: Lectura de PDF real de 'Tarea 2: Ecuaciones características...'
-        fid_t2 = "1fuG2ilcWFs2n5g9J2xV4gZbDb78yfqoQ"
-        text_t2 = extract_pdf_text_from_drive(drive_svc, fid_t2)
-        self.assertGreater(len(text_t2), 100, f"Texto insuficiente en {fid_t2}")
-        self.assertIn("masa-resorte", text_t2.lower())
-        self.assertIn("matlab", text_t2.lower())
-        consignas_t2 = extract_actionable_consignas(text_t2, course_name="SEMINARIO DE PROBLEMAS DE MODELADO Y SIMULACIÓN DE SISTEMAS", task_title="Tarea 2: Ecuaciones características")
-        self.assertGreaterEqual(len(consignas_t2), 1)
-
-        # 3. Caso 3: Lectura de documento Word .docx real
-        fid_docx = "1-w16I8TbvyBIP6s7XkRYbERu37pKY2AP"
-        text_docx = extract_pdf_text_from_drive(drive_svc, fid_docx)
-        self.assertGreater(len(text_docx), 50, f"Texto insuficiente extraído del archivo Word {fid_docx}")
-        self.assertIn("rubrica", text_docx.lower())
-
-        # 4. Verificación en API: /api/copilot/ask con sesión real del alumno
-        client = TestClient(app, cookies={"agora_session": sid})
-        ask_resp = client.post("/api/copilot/ask", json={
-            "provider": "openrouter",
-            "mentor": "auto",
-            "stream": False,
-            "task_id": "866979309375",
-            "file_id": fid_p1,
-            "document_title": "Teoria de sistemas II practica 1.pdf",
-            "task_context": {
-                "course_name": "TEORIA DE SISTEMAS II 2026B  9am",
-                "title": "Teoría de sistemas II practica 1"
-            },
-            "messages": [
-                {"role": "user", "content": "¿Cuáles son los primeros pasos que debo seguir según este documento?"}
-            ]
-        })
-        self.assertEqual(ask_resp.status_code, 200)
-        resp_data = ask_resp.json()
-        ai_reply = resp_data.get("response", "")
-        self.assertGreater(len(ai_reply), 30)
-
-        print(f"[OK] Test 21 superado (EN VIVO CON CLASSROOM REAL): Lectura y validación de documentos reales de Classroom superada exitosamente para el estudiante {email}.")
+        parsed = notes_service.extract_text_and_formulas(buf.getvalue(), filename="Practica_Modelado.docx")
+        extracted_text = parsed.get("text", "")
+        self.assertIn("masa-resorte", extracted_text.lower())
+        consignas = extract_actionable_consignas(
+            extracted_text,
+            course_name="Teoría de Sistemas y Señales",
+            task_title="Práctica de Modelado"
+        )
+        self.assertGreaterEqual(len(consignas), 1)
+        print("[OK] Test 21 superado: Extracción documental DOCX y detección de consignas verificadas offline.")
 
 if __name__ == '__main__':
     unittest.main()

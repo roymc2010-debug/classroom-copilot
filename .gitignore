@@ -1,6 +1,7 @@
 # Variables de entorno y secretos
 .env
 *.env
+!.env.example
 
 # Tokens y sesiones de Google
 token.json
@@ -19,14 +20,14 @@ ENV/
 data/notes/
 data/
 
-# Bases de datos locales
+# Bases de datos locales y respaldos
 *.sqlite
 *.sqlite3
 *.db
+*.bak
 
-# Reportes y análisis generados
+# Reportes, notas locales de agentes y especificaciones en borrador
 graphify-out/
 architecture.html
-
-
-
+AGENTS.md
+DESIGN_SPEC_AWWWARDS.md
